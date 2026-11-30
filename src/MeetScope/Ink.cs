@@ -45,8 +45,8 @@ static class Ink
     }
 
     /// <summary>
-    /// Shifts <paramref name="text"/> (or the icon, if the text would have to move up) so the first line's ink top
-    /// is level with the icon's ink top.
+    /// Shifts <paramref name="text"/> (or the icon, if the text would have to move up): a single line of text
+    /// is centred on the icon; two or more lines start level with the icon top.
     /// </summary>
     public static void AlignTops(Control container, Control icon, Control text, Color bg)
     {
@@ -55,7 +55,12 @@ static class Ink
         var iconInk = Bounds(bmp, bg, RectIn(icon, container));
         var textInk = Bounds(bmp, bg, RectIn(text, container));
         if (iconInk.IsEmpty || textInk.IsEmpty) return;
-        int delta = iconInk.Top - textInk.Top; // > 0: text is too high
+        // a single line is centred on the icon; two or more lines start level with the icon top
+        int lineHeight = TextRenderer.MeasureText("Ag", text.Font).Height;
+        bool singleLine = textInk.Height < lineHeight * 1.5;
+        int delta = singleLine
+            ? (iconInk.Top + iconInk.Height / 2) - (textInk.Top + textInk.Height / 2)
+            : iconInk.Top - textInk.Top; // > 0: text is too high
         if (delta == 0) return;
         if (text.Margin.Top + delta >= 0)
             text.Margin = new Padding(text.Margin.Left, text.Margin.Top + delta, text.Margin.Right, text.Margin.Bottom);

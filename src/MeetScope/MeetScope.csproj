@@ -11,7 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>MeetScope</AssemblyName>
     <RootNamespace>MeetScope</RootNamespace>
-    <Version>0.1.12</Version>
+    <Version>0.1.13</Version>
     <Product>MeetScope</Product>
     <Company>Quadrafort</Company>
     <Authors>Aniruddha DuttaChowdhury</Authors>
