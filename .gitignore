@@ -1,0 +1,11 @@
+# build output
+bin/
+obj/
+dist/
+release/
+*.user
+.vs/
+
+# speech models (large; shipped in the release zip)
+models/
+*.bin

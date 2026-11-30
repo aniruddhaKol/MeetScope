@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>assets\meetscope.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>MeetScope</AssemblyName>
+    <RootNamespace>MeetScope</RootNamespace>
+    <Version>0.1.7</Version>
+    <Product>MeetScope</Product>
+    <Company>Quadrafort</Company>
+    <Authors>Aniruddha DuttaChowdhury</Authors>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- dotnet publish: one self-contained MeetScope.exe (runtime, libraries, native Whisper and assets inside) -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="assets\**\*" />
+    <EmbeddedResource Include="assets\*.png;assets\*.ico;assets\*.gif" LogicalName="assets/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
+  </ItemGroup>
+
+  <!-- Whisper loads its native DLLs from runtimes\ next to the exe: ship only Windows x64 CPU + Vulkan (GPU) -->
+  <Target Name="ShipWhisperRuntimes" AfterTargets="Publish">
+    <ItemGroup>
+      <WhisperCpu Include="$(OutDir)runtimes\win-x64\*.dll" />
+      <WhisperVulkan Include="$(OutDir)runtimes\vulkan\win-x64\*.dll" />
+    </ItemGroup>
+    <RemoveDir Directories="$(PublishDir)runtimes" />
+    <Copy SourceFiles="@(WhisperCpu)" DestinationFolder="$(PublishDir)runtimes\win-x64" />
+    <Copy SourceFiles="@(WhisperVulkan)" DestinationFolder="$(PublishDir)runtimes\vulkan\win-x64" />
+  </Target>
+
+</Project>
