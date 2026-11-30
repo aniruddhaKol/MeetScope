@@ -53,6 +53,7 @@ sealed class ScreenWatcher
         if (_debug)
         {
             _csv = new StreamWriter(Path.Combine(_debugDir, "frames.csv")) { AutoFlush = true };
+            _csv.WriteLine("# " + AppInfo.Line);
             _csv.WriteLine("t,changedVsPrev,busyCells,stableFor,decision");
         }
         _thread = new Thread(Loop) { IsBackground = true, Name = "ScreenWatcher", Priority = ThreadPriority.BelowNormal };
@@ -188,7 +189,9 @@ sealed class ScreenWatcher
         try
         {
             using var img = Fit(full, 960);
-            img.Save(Path.Combine(_debugDir, $"{reason}_{Offset(t).Replace(":", "")}.png"), ImageFormat.Png);
+            var dbg = Path.Combine(_debugDir, $"{reason}_{Offset(t).Replace(":", "")}.png");
+            img.Save(dbg, ImageFormat.Png);
+            PngMeta.Stamp(dbg);
         }
         catch (Exception ex) { Log.Write($"Debug save failed: {ex.Message}"); }
     }

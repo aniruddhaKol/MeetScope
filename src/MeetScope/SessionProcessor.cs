@@ -83,6 +83,7 @@ sealed class SessionProcessor(AppConfig cfg, string folder, Action<string> progr
         {
             var m4a = AudioTools.EncodeAac(wav!, cfg.Audio.AacBitrate);
             if (m4a != null && !cfg.Audio.KeepWav) try { File.Delete(wav!); } catch { }
+            if (File.Exists(wav!)) AudioMeta.Stamp(wav!);
         }
 
         progress("writing files");

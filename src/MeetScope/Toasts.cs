@@ -32,7 +32,10 @@ sealed class Toasts
         {
             Directory.CreateDirectory(_iconDir);
             foreach (var n in new[] { "meetscope.png", "toast-info.png", "toast-success.png", "toast-warning.png", "toast-error.png" })
+            {
                 File.WriteAllBytes(Path.Combine(_iconDir, n), Assets.Bytes(n));
+                PngMeta.Stamp(Path.Combine(_iconDir, n));
+            }
 
             using (var key = Registry.CurrentUser.CreateSubKey($@"Software\Classes\AppUserModelId\{Aumid}"))
             {

@@ -20,6 +20,7 @@ static class Program
         ApplicationConfiguration.Initialize();
         Application.ThreadException += (_, e) => Log.Write($"UI error: {e.Exception}");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write($"Fatal: {e.ExceptionObject}");
+        Log.Write($"MeetScope {Application.ProductVersion} started. {AppInfo.Line}");
         Application.Run(new TrayApp(alreadyRunning));
         GC.KeepAlive(mutex);
         return 0;

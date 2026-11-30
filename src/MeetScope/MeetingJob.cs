@@ -79,6 +79,7 @@ static class MeetingJob
             if (new FileInfo(wav).Length <= 1024) { File.Delete(wav); continue; }
             var m4a = AudioTools.EncodeAac(wav, cfg.Audio.AacBitrate);
             if (m4a != null && !cfg.Audio.KeepWav) try { File.Delete(wav); } catch { }
+            if (File.Exists(wav)) AudioMeta.Stamp(wav);
         }
     }
 

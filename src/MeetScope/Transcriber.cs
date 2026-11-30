@@ -229,6 +229,7 @@ static class AudioTools
             ISampleProvider sp = reader.ToSampleProvider();
             if (sp.WaveFormat.Channels > 2) sp = new DownmixToStereo(sp);
             MediaFoundationEncoder.EncodeToAac(sp.ToWaveProvider16(), outPath, bitrate);
+            AudioMeta.Stamp(outPath);
             return outPath;
         }
         catch (Exception ex)

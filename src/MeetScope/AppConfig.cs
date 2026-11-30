@@ -6,6 +6,9 @@ namespace MeetScope;
 /// <summary>MeetScope.json next to the exe: settings + last used start options.</summary>
 public sealed class AppConfig
 {
+    /// <summary>Written at the top of MeetScope.json (ignored when reading).</summary>
+    [JsonPropertyOrder(-1)] public object Generator => AppInfo.Generator;
+
     public string OutputFolder { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MeetScope");
     public string YourName { get; set; } = "Me";
