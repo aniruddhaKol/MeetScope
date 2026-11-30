@@ -154,7 +154,11 @@ sealed class Transcriber : IDisposable
     /// <summary>Whisper's typical hallucinations on silence / music.</summary>
     static bool IsNoise(string t)
     {
-        var s = t.Trim('[', ']', '(', ')', ' ', '.', '*').ToLowerInvariant();
+        var x = t.Trim();
+        // whole line is a sound description: "(clicks tongue)", "[MUSIC]", "*coughs*"
+        if (x.Length > 1 && ((x[0] == '(' && x[^1] == ')') || (x[0] == '[' && x[^1] == ']') || (x[0] == '*' && x[^1] == '*')))
+            return true;
+        var s = x.Trim('[', ']', '(', ')', ' ', '.', '*').ToLowerInvariant();
         return s is "" or "blank_audio" or "music" or "silence" or "inaudible" or "applause" or "laughter"
             or "no speech" or "sound" or "noise";
     }

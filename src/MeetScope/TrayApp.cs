@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace MeetScope;
 
-/// <summary>System tray icon: Start/Stop recording (toggle), ReBuild a saved meeting, Exit.</summary>
+/// <summary>System tray icon: Start/Stop recording (toggle), (Re)Build a saved meeting, Exit.</summary>
 sealed class TrayApp : ApplicationContext
 {
     readonly AppConfig _cfg = AppConfig.Load();
@@ -35,7 +35,7 @@ sealed class TrayApp : ApplicationContext
         _processing = LoadIcon("tray-processing.ico");
 
         _toggle = new ToolStripMenuItem("Start recording", null, (_, _) => Toggle());
-        _rebuild = new ToolStripMenuItem("ReBuild", Assets.Scaled("rebuild.png", 16), (_, _) => Rebuild());
+        _rebuild = new ToolStripMenuItem("(Re)Build", Assets.Scaled("rebuild.png", 16), (_, _) => Rebuild());
         _exit = new ToolStripMenuItem("Exit", Assets.Scaled("exit.png", 16), (_, _) => Exit());
         var menu = new ContextMenuStrip { ImageScalingSize = _playImg?.Size ?? new Size(16, 16) };
         menu.Items.AddRange([_toggle, _rebuild, new ToolStripSeparator(), _exit]);
@@ -111,39 +111,83 @@ sealed class TrayApp : ApplicationContext
         _tick.Stop();
         session.Stop();
         var folder = session.Folder;
-        Notify(ToastLevel.Info, "Recording stopped", $"Saving {session.Title}. This can take a few minutes.");
-        RunJob(session.Title, "Saving meeting...", "Saving meeting",
-            progress => MeetingJob.Run(_cfg, folder, progress),
-            failNote: $"Recorded files are kept in {folder}", failReveal: folder);
+        var title = session.Title;
+
+        // build the minutes now, or only save the recording and build it later with (Re)Build
+        bool build = ConfirmDialog.Choose(
+            $"Recording finished: {title}\n\nBuild the minutes (transcript and PDF) now, or save the recording and build it later with (Re)Build?",
+            "Build now", "Later") == 0;
+        if (build)
+        {
+            Notify(ToastLevel.Info, "Recording stopped", $"Building the minutes for {title}. This can take a few minutes.");
+            RunJob(title, "Building minutes...", "Building",
+                progress => MeetingJob.Save(_cfg, folder, build: true, progress),
+                failNote: $"Recorded files are kept in {folder}", failReveal: folder);
+        }
+        else
+        {
+            Notify(ToastLevel.Info, "Recording stopped", $"Saving the recording of {title}.");
+            RunJob(title, "Saving recording...", "Saving",
+                progress => MeetingJob.Save(_cfg, folder, build: false, progress),
+                failNote: $"Recorded files are kept in {folder}", failReveal: folder);
+        }
     }
 
-    /// <summary>ReBuild: pick a MeetScope ZIP, validate it, re-transcribe and replace its PDF and ZIP.</summary>
+    /// <summary>(Re)Build: from a meeting folder or a ZIP file; validates, then builds the minutes (PDF + ZIP replaced).</summary>
     void Rebuild()
     {
         if (_session != null || _processingCount > 0) return;
-        using var ofd = new OpenFileDialog
-        {
-            Title = "ReBuild a MeetScope meeting",
-            Filter = "MeetScope meeting (*.zip)|*.zip",
-            InitialDirectory = Directory.Exists(_cfg.OutputFolder) ? _cfg.OutputFolder : "",
-            CheckFileExists = true,
-        };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
-        var zip = ofd.FileName;
+        int pick = ConfirmDialog.Choose("Build the minutes from a meeting folder or from a ZIP file?", "Meeting folder", "ZIP file", "Cancel");
+        if (pick == 2) return;
+        var start = Directory.Exists(_cfg.OutputFolder) ? _cfg.OutputFolder : "";
 
-        var problem = ArchiveSeal.Validate(zip);
-        if (problem == null && !MeetingJob.IsWritable(zip)) problem = "The ZIP is in use by another program.";
-        var pdf = MeetingJob.PdfFor(zip);
-        if (problem == null && !MeetingJob.IsWritable(pdf)) problem = $"Close {Path.GetFileName(pdf)} first; it is open in another program.";
+        string? zip = null, folder = null, problem = null;
+        if (pick == 0)
+        {
+            using var fb = new FolderBrowserDialog
+            {
+                Description = "Meeting folder to (re)build",
+                UseDescriptionForTitle = true,
+                SelectedPath = start,
+                ShowNewFolderButton = false,
+            };
+            if (fb.ShowDialog() != DialogResult.OK) return;
+            folder = fb.SelectedPath;
+            var found = MeetingJob.Describe(folder);
+            if (found == null) problem = "No MeetScope meeting was found in this folder.\nChoose the meeting's folder (for example 2026-11-30_173923) or its ZIP file.";
+            else if (found != "recording") zip = found;
+        }
+        else
+        {
+            using var ofd = new OpenFileDialog
+            {
+                Title = "MeetScope meeting ZIP to (re)build",
+                Filter = "MeetScope meeting (*.zip)|*.zip",
+                InitialDirectory = start,
+                CheckFileExists = true,
+            };
+            if (ofd.ShowDialog() != DialogResult.OK) return;
+            zip = ofd.FileName;
+            problem = ArchiveSeal.Validate(zip);
+        }
+
+        if (problem == null && zip != null)
+        {
+            if (!MeetingJob.IsWritable(zip)) problem = "The ZIP is in use by another program.";
+            else if (!MeetingJob.IsWritable(MeetingJob.PdfFor(zip)))
+                problem = $"Close {Path.GetFileName(MeetingJob.PdfFor(zip))} first; it is open in another program.";
+        }
         if (problem != null)
         {
-            MessageBox.Show(problem, "MeetScope - ReBuild", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(problem, "MeetScope - (Re)Build", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        Notify(ToastLevel.Info, "Rebuild started", $"Rebuilding {Path.GetFileName(zip)}.");
-        RunJob(Path.GetFileNameWithoutExtension(zip), "Rebuilding meeting...", "Rebuilding",
-            progress => MeetingJob.ReprocessZip(_cfg, zip, progress),
-            failNote: "The original PDF and ZIP were not changed.", failReveal: zip);
+
+        var name = zip != null ? Path.GetFileNameWithoutExtension(zip) : Path.GetFileName(folder!);
+        Notify(ToastLevel.Info, "Build started", $"Building the minutes for {name}.");
+        RunJob(name, "Building minutes...", "Building",
+            progress => zip != null ? MeetingJob.BuildZip(_cfg, zip, progress) : MeetingJob.BuildFolder(_cfg, folder!, progress),
+            failNote: "The original files were not changed.", failReveal: zip ?? folder!);
     }
 
     string _jobLabel = "Saving meeting";
@@ -177,10 +221,10 @@ sealed class TrayApp : ApplicationContext
                 saving.Dispose();
                 _saving = null;
                 if (error == null)
-                    Notify(ToastLevel.Success, label == "Rebuilding" ? "Meeting rebuilt" : "Meeting saved",
+                    Notify(ToastLevel.Success, label == "Building" ? "Minutes ready" : "Recording saved",
                         $"{Path.GetFileName(result)}\nClick to show it.", clickOpens: result);
                 else
-                    Notify(ToastLevel.Error, label == "Rebuilding" ? "Rebuild failed" : "Saving failed",
+                    Notify(ToastLevel.Error, label == "Building" ? "Build failed" : "Saving failed",
                         $"{error}\n{failNote}", clickOpens: failReveal);
                 UpdateState();
             });

@@ -1,9 +1,14 @@
 namespace MeetScope;
 
-/// <summary>Small confirmation with a primary action button and a secondary Cancel (Cancel is the default).</summary>
+/// <summary>
+/// Small question dialog: the first button is primary (filled), the others secondary (outlined).
+/// The last button is the safe choice: it is the default, and Esc / closing the window picks it.
+/// </summary>
 sealed class ConfirmDialog : Form
 {
-    public ConfirmDialog(string message, string action)
+    public int Choice { get; private set; }
+
+    ConfirmDialog(string message, string[] buttons)
     {
         Text = "MeetScope";
         Icon = Assets.Icon("meetscope.ico", SystemInformation.SmallIconSize);
@@ -16,6 +21,7 @@ sealed class ConfirmDialog : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(14, 14, 14, 10);
         Font = SystemFonts.MessageBoxFont ?? Font;
+        Choice = buttons.Length - 1;
 
         var icon = new PictureBox
         {
@@ -23,36 +29,43 @@ sealed class ConfirmDialog : Form
             SizeMode = PictureBoxSizeMode.AutoSize,
             Margin = new Padding(0, 0, 12, 0),
         };
-        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(0, 6, 0, 0) };
+        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(400, 0), Margin = new Padding(0, 6, 0, 0) };
 
-        var action1 = StartDialog.StyledButton(action, primary: true);
-        action1.DialogResult = DialogResult.OK;
-        var cancel = StartDialog.StyledButton("Cancel", primary: false);
-        cancel.DialogResult = DialogResult.Cancel;
-        CancelButton = cancel;
-        AcceptButton = cancel; // Enter does the safe thing
-
-        var buttons = new FlowLayoutPanel
+        var row = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill,
             Padding = new Padding(0, 14, 0, 0),
         };
-        buttons.Controls.Add(cancel);
-        buttons.Controls.Add(action1);
+        Button? safe = null;
+        for (int i = buttons.Length - 1; i >= 0; i--)
+        {
+            int index = i;
+            var b = StartDialog.StyledButton(buttons[i], primary: i == 0);
+            b.Click += (_, _) => { Choice = index; DialogResult = DialogResult.OK; };
+            row.Controls.Add(b);
+            if (i == buttons.Length - 1) safe = b;
+        }
+        AcceptButton = safe;
+        CancelButton = safe;
 
         var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, MinimumSize = new Size(340, 0) };
         grid.Controls.Add(icon, 0, 0);
         grid.Controls.Add(text, 1, 0);
-        grid.Controls.Add(buttons, 0, 1);
-        grid.SetColumnSpan(buttons, 2);
+        grid.Controls.Add(row, 0, 1);
+        grid.SetColumnSpan(row, 2);
         Controls.Add(grid);
 
-        Shown += (_, _) => cancel.Focus();
+        Shown += (_, _) => safe?.Focus();
     }
 
-    public static bool Ask(string message, string action)
+    /// <summary>Index of the chosen button; the last (safe) one when closed.</summary>
+    public static int Choose(string message, params string[] buttons)
     {
-        using var d = new ConfirmDialog(message, action);
-        return d.ShowDialog() == DialogResult.OK;
+        using var d = new ConfirmDialog(message, buttons);
+        d.ShowDialog();
+        return d.Choice;
     }
+
+    /// <summary>Primary action + Cancel; true when the action was chosen.</summary>
+    public static bool Ask(string message, string action) => Choose(message, action, "Cancel") == 0;
 }

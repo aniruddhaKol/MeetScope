@@ -1,46 +1,85 @@
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace MeetScope;
 
 /// <summary>
-/// Processes a recorded meeting and packages it into the output folder as two files:
-/// "&lt;name&gt;.pdf" (the report) and "&lt;name&gt;.zip" (meeting.json, screenshots, audio, transcript, data).
-/// Input can be a work folder (after Stop) or an existing .zip (re-process: both files are replaced).
+/// Saves a recorded meeting into its own folder under the output folder, e.g.
+/// <c>Meetings\2026-11-30_173923\Afternoon_meeting-Mon_30_Nov_2026_14-05.pdf / .zip</c>.
+/// "Build now" makes the transcript and PDF; "Later" only packs the recording into a sealed ZIP,
+/// which (Re)Build turns into minutes afterwards.
 /// </summary>
 static class MeetingJob
 {
     public static readonly string WorkRoot = Path.Combine(Log.AppLogDir, "work");
 
-    /// <summary>Returns the PDF path (or the folder, for an old unpackaged session folder).</summary>
-    public static string Run(AppConfig cfg, string input, Action<string> progress)
+    /// <summary>After Stop: pack the work folder into the meeting folder, building the minutes if asked. Returns the PDF (or ZIP) path.</summary>
+    public static string Save(AppConfig cfg, string work, bool build, Action<string> progress)
     {
-        if (File.Exists(input) && input.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            return ReprocessZip(cfg, input, progress);
-
-        var info = ReadInfo(input);
-        bool packaged = info != null && info.OutputFolder.Length > 0 && IsUnder(input, WorkRoot);
-        if (!packaged)
-        {
-            // older session folder: process in place
-            new SessionProcessor(cfg, input, progress, "report.pdf").Run();
-            return input;
-        }
-        var name = UniqueName(info!.OutputFolder, info.Name);
-        new SessionProcessor(cfg, input, progress, name + ".pdf").Run();
-        return Package(input, info.OutputFolder, name, progress);
+        var info = ReadInfo(work) ?? throw new InvalidDataException("Recording details (session.json) are missing.");
+        var outDir = UniqueFolder(info.OutputFolder.Length > 0 ? info.OutputFolder : cfg.OutputFolder,
+                                  info.Start.LocalDateTime.ToString("yyyy-MM-dd_HHmmss"));
+        var name = FileName(info.Title);
+        if (build) new SessionProcessor(cfg, work, progress, name + ".pdf").Run();
+        else EncodeAudio(cfg, work, progress);
+        return Package(work, outDir, name, progress);
     }
 
-    /// <summary>Rebuild: re-transcribes a MeetScope ZIP and replaces its PDF and ZIP.</summary>
-    public static string ReprocessZip(AppConfig cfg, string zip, Action<string> progress)
+    /// <summary>(Re)Build from a MeetScope ZIP: builds the minutes and replaces the PDF and ZIP in the same folder.</summary>
+    public static string BuildZip(AppConfig cfg, string zip, Action<string> progress)
     {
         var outDir = Path.GetDirectoryName(Path.GetFullPath(zip))!;
         var name = Path.GetFileNameWithoutExtension(zip);
-        var work = Path.Combine(WorkRoot, "reprocess_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+        var work = NewWork("build");
         progress("unpacking");
         ZipFile.ExtractToDirectory(zip, work);
         new SessionProcessor(cfg, work, progress, name + ".pdf").Run();
         return Package(work, outDir, name, progress);
+    }
+
+    /// <summary>(Re)Build from a folder: a meeting folder holding a MeetScope ZIP, or an unsaved recording folder.</summary>
+    public static string BuildFolder(AppConfig cfg, string folder, Action<string> progress)
+    {
+        if (ReadInfo(folder) != null)
+        {
+            // unsaved recording (e.g. after a crash): work on a copy unless it already is a work folder
+            var work = folder;
+            if (!IsUnder(folder, WorkRoot))
+            {
+                work = NewWork("build");
+                progress("copying recording");
+                CopyDir(folder, work);
+            }
+            return Save(cfg, work, build: true, progress);
+        }
+        var zip = FindZip(folder) ?? throw new FileNotFoundException("No MeetScope meeting was found in this folder.");
+        return BuildZip(cfg, zip, progress);
+    }
+
+    /// <summary>What (Re)Build would use in a folder: "recording", a ZIP path, or null.</summary>
+    public static string? Describe(string folder) =>
+        ReadInfo(folder) != null ? "recording" : FindZip(folder);
+
+    /// <summary>Newest MeetScope ZIP in the folder that passes validation.</summary>
+    public static string? FindZip(string folder) =>
+        Directory.Exists(folder)
+            ? Directory.GetFiles(folder, "*.zip").OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault(z => ArchiveSeal.Validate(z) == null)
+            : null;
+
+    static void EncodeAudio(AppConfig cfg, string work, Action<string> progress)
+    {
+        progress("encoding audio");
+        var dir = Path.Combine(work, "audio");
+        if (!Directory.Exists(dir)) return;
+        foreach (var wav in Directory.GetFiles(dir, "*.wav"))
+        {
+            if (new FileInfo(wav).Length <= 1024) { File.Delete(wav); continue; }
+            var m4a = AudioTools.EncodeAac(wav, cfg.Audio.AacBitrate);
+            if (m4a != null && !cfg.Audio.KeepWav) try { File.Delete(wav); } catch { }
+        }
     }
 
     static string Package(string work, string outDir, string name, Action<string> progress)
@@ -72,11 +111,11 @@ static class MeetingJob
         Log.SetSession(null);
         try { Directory.Delete(work, recursive: true); }
         catch (Exception ex) { Log.Write($"Work folder not removed ({work}): {ex.Message}"); }
-        Log.Write($"Saved {pdf} and {zip}");
+        Log.Write($"Saved {(File.Exists(pdf) ? pdf + " and " : "")}{zip}");
         return File.Exists(pdf) ? pdf : zip;
     }
 
-    /// <summary>The PDF next to a meeting ZIP, if it exists.</summary>
+    /// <summary>The PDF next to a meeting ZIP.</summary>
     public static string PdfFor(string zip) => Path.ChangeExtension(zip, ".pdf");
 
     /// <summary>True when the file can be replaced (not open in a viewer that locks it).</summary>
@@ -88,13 +127,30 @@ static class MeetingJob
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    /// <summary>"name", or "name (2)" etc. when a PDF or ZIP with that name already exists.</summary>
-    static string UniqueName(string dir, string name)
+    /// <summary>"2026-11-30_173923", or "..._2" when that folder already has files.</summary>
+    static string UniqueFolder(string root, string stamp)
     {
-        string candidate = name;
-        for (int n = 2; File.Exists(Path.Combine(dir, candidate + ".pdf")) || File.Exists(Path.Combine(dir, candidate + ".zip")); n++)
-            candidate = $"{name} ({n})";
-        return candidate;
+        var dir = Path.Combine(root, stamp);
+        for (int n = 2; Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any(); n++)
+            dir = Path.Combine(root, $"{stamp}_{n}");
+        return dir;
+    }
+
+    static string NewWork(string prefix)
+    {
+        var dir = Path.Combine(WorkRoot, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    static void CopyDir(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var dst = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            File.Copy(file, dst, overwrite: true);
+        }
     }
 
     static SessionInfo? ReadInfo(string folder)
@@ -108,12 +164,23 @@ static class MeetingJob
     static bool IsUnder(string path, string root) =>
         Path.GetFullPath(path).StartsWith(Path.GetFullPath(root).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Title → safe file name ("17:42" becomes "17.42").</summary>
+    /// <summary>
+    /// Title → file name without spaces or dots (the dot is only for the extension):
+    /// "Afternoon meeting - Mon 30 Nov 2026, 14:05" → "Afternoon_meeting-Mon_30_Nov_2026_14-05".
+    /// </summary>
     public static string FileName(string title)
     {
-        var bad = Path.GetInvalidFileNameChars();
-        var s = new string(title.Replace(':', '.').Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
-        if (s.Length > 100) s = s[..100].TrimEnd();
-        return s.Length == 0 ? "Meeting " + DateTime.Now.ToString("yyyy-MM-dd HH.mm") : s;
+        var sb = new StringBuilder();
+        foreach (var c in title.Trim())
+        {
+            if (char.IsLetterOrDigit(c) || c is '-' or '_') sb.Append(c);
+            else if (c is ':' or '.' or '/' or '\\') sb.Append('-');
+            else if (char.IsWhiteSpace(c)) sb.Append('_');
+            // anything else (commas, brackets, quotes...) is dropped
+        }
+        var s = Regex.Replace(sb.ToString(), "_*-[-_]*", "-");
+        s = Regex.Replace(s, "_{2,}", "_").Trim('_', '-');
+        if (s.Length > 80) s = s[..80].Trim('_', '-');
+        return s.Length == 0 ? "Meeting_" + DateTime.Now.ToString("yyyy-MM-dd_HHmm") : s;
     }
 }

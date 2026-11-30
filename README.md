@@ -29,13 +29,16 @@ MeetScope sits in the Windows system tray. Start it before a meeting and stop it
 
 **It is ready for AI.** The ZIP next to each PDF holds `meeting.json`, one timeline in which every screenshot (with its OCR text) and every transcript line carries a time and links to the other. Hand it to any AI to get summaries, action items or answers to "what was decided on the pricing slide?", with exact references.
 
-**It stays tidy.** Each meeting leaves exactly two files in the folder you choose: `<meeting name>.pdf` and `<meeting name>.zip`. The ZIP is sealed by MeetScope. **ReBuild** re-transcribes a meeting later (for example with a better model) and refuses ZIPs that MeetScope did not create or that were altered.
+**Build now, or later.** When a meeting ends you choose: build the minutes straight away, or just save the recording in seconds and build it when you have time. Back-to-back meetings never wait for transcription.
+
+**It stays tidy.** Each meeting gets its own dated folder holding exactly two files, for example `2026-11-30_173923\Afternoon_meeting-Mon_30_Nov_2026_14-05.pdf` and `.zip`. The ZIP is sealed by MeetScope. **(Re)Build** turns a saved recording into minutes, or re-transcribes an older one, from either the meeting folder or the ZIP. It refuses ZIPs that MeetScope did not create or that were altered.
 
 ## Using it
 
 1. Run `MeetScope.exe`. A notification confirms it started, and its icon appears in the system tray.
 2. Right-click the tray icon and choose **Start recording**. The suggested title comes from the date and time; change it if you like, pick where to save, and what to capture.
-3. When the meeting ends, choose **Stop recording**. MeetScope saves the meeting in the background and tells you when the PDF is ready.
+3. When the meeting ends, choose **Stop recording**, then **Build now** or **Later**. MeetScope works in the background and tells you when the PDF is ready.
+4. To build a saved recording later, choose **(Re)Build** and pick the meeting folder or its ZIP.
 
 | Start | Saving | Tray menu |
 |---|---|---|
