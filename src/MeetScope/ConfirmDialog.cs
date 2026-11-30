@@ -19,7 +19,8 @@ sealed class ConfirmDialog : Form
         ShowInTaskbar = true;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(14, 14, 14, 10);
+        const int Pad = 16; // same space on every side of the content
+        Padding = new Padding(Pad);
         Font = SystemFonts.MessageBoxFont ?? Font;
         Choice = buttons.Length - 1;
 
@@ -29,18 +30,19 @@ sealed class ConfirmDialog : Form
             SizeMode = PictureBoxSizeMode.AutoSize,
             Margin = new Padding(0, 0, 12, 0),
         };
-        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(400, 0), Margin = new Padding(0, 6, 0, 0) };
+        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(400, 0), Margin = new Padding(0, 6, 0, 0), Padding = Padding.Empty };
 
         var row = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill,
-            Padding = new Padding(0, 14, 0, 0),
+            Padding = new Padding(0, 14, 0, 0), Margin = Padding.Empty,
         };
         Button? safe = null;
         for (int i = buttons.Length - 1; i >= 0; i--)
         {
             int index = i;
             var b = StartDialog.StyledButton(buttons[i], primary: i == 0);
+            b.Margin = new Padding(8, 0, 0, 0);
             b.Click += (_, _) => { Choice = index; DialogResult = DialogResult.OK; };
             row.Controls.Add(b);
             if (i == buttons.Length - 1) safe = b;
@@ -48,7 +50,11 @@ sealed class ConfirmDialog : Form
         AcceptButton = safe;
         CancelButton = safe;
 
-        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, MinimumSize = new Size(340, 0) };
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = 2, AutoSize = true, MinimumSize = new Size(340, 0),
+            Location = new Point(Pad, Pad), Margin = Padding.Empty, Padding = Padding.Empty,
+        };
         grid.Controls.Add(icon, 0, 0);
         grid.Controls.Add(text, 1, 0);
         grid.Controls.Add(row, 0, 1);
