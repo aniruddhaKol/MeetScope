@@ -9,3 +9,4 @@ release/
 # speech models (large; shipped in the release zip)
 models/
 *.bin
+test-recordings/

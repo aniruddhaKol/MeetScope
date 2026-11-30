@@ -173,6 +173,7 @@ sealed class ScreenWatcher
         for (int n = 2; File.Exists(path); n++) path = Path.Combine(_shotsDir, $"{Offset(t).Replace(":", "")}_{n}.png");
         using var img = Fit(full, _cfg.MaxImageWidth);
         img.Save(path, ImageFormat.Png);
+        PngMeta.Stamp(path);
         _onSaved(new ScreenshotInfo
         {
             T = Math.Round(t, 2),

@@ -25,7 +25,7 @@ static class ArchiveSeal
         try
         {
             using var zip = ZipFile.OpenRead(path);
-            var comment = zip.Comment ?? "";
+            var comment = (zip.Comment ?? "").Split('\n')[0].TrimEnd('\r');
             if (!comment.StartsWith(Marker, StringComparison.Ordinal))
                 return "This ZIP was not created by MeetScope.";
             var entry = zip.GetEntry(SessionEntry);

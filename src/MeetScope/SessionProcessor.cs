@@ -198,6 +198,7 @@ sealed class SessionProcessor(AppConfig cfg, string folder, Action<string> progr
         var doc = new
         {
             format = "meetscope.timeline/1",
+            generator = AppInfo.Generator,
             note = "All times (t, until, end) are seconds from meeting.start.",
             meeting = new
             {
@@ -230,15 +231,17 @@ sealed class SessionProcessor(AppConfig cfg, string folder, Action<string> progr
     void WriteTranscripts(SessionInfo info, List<Segment> segments)
     {
         Directory.CreateDirectory(TranscriptDir);
-        File.WriteAllText(Path.Combine(TranscriptDir, "transcript.json"), JsonSerializer.Serialize(segments, SessionInfo.Json));
+        File.WriteAllText(Path.Combine(TranscriptDir, "transcript.json"), JsonSerializer.Serialize(new { generator = AppInfo.Generator, segments }, SessionInfo.Json));
 
-        var vtt = new StringBuilder("WEBVTT\n\n");
+        var vtt = new StringBuilder("WEBVTT\n\nNOTE\n" + AppInfo.Line + "\n\n");
         foreach (var s in segments)
             vtt.Append(Vtt(s.T)).Append(" --> ").Append(Vtt(s.End)).Append('\n')
                .Append("<v ").Append(s.Speaker).Append('>').Append(s.Text).Append("\n\n");
         File.WriteAllText(Path.Combine(TranscriptDir, "transcript.vtt"), vtt.ToString());
 
         var md = new StringBuilder();
+        md.Append("---\nauthor: ").Append(AppInfo.Author).Append("\nsource: ").Append(AppInfo.Source)
+          .Append("\nwebsite: ").Append(AppInfo.Website).Append("\n---\n\n");
         md.Append("# ").Append(info.Title).Append("\n\n");
         md.Append(info.Start.LocalDateTime.ToString("dddd, dd MMMM yyyy, HH:mm", CultureInfo.InvariantCulture))
           .Append(" - duration ").Append(ScreenWatcher.Offset(info.DurationSec)).Append("\n\n");

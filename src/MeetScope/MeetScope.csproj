@@ -11,10 +11,12 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>MeetScope</AssemblyName>
     <RootNamespace>MeetScope</RootNamespace>
-    <Version>0.1.8</Version>
+    <Version>0.1.9</Version>
     <Product>MeetScope</Product>
     <Company>Quadrafort</Company>
     <Authors>Aniruddha DuttaChowdhury</Authors>
+    <Copyright>Copyright © 2026 Aniruddha DuttaChowdhury</Copyright>
+    <Description>MeetScope - offline minutes of meeting. Author: Aniruddha DuttaChowdhury. Website: https://www.linkedin.com/in/adchowdhury/</Description>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>

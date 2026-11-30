@@ -29,6 +29,9 @@ public sealed class SessionInfo
     /// <summary>Where the PDF and ZIP go, and their file name (without extension).</summary>
     public string OutputFolder { get; set; } = "";
     public string Name { get; set; } = "";
+    public string Author { get; set; } = AppInfo.Author;
+    public string Generator { get; set; } = AppInfo.Source;
+    public string Website { get; set; } = AppInfo.Website;
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -97,7 +100,10 @@ sealed class RecordingSession
     {
         Directory.CreateDirectory(DataDir);
         Log.SetSession(DataDir);
+        Log.Write(AppInfo.Line);
         Log.Write($"Recording started: {_info.Source}");
+        File.WriteAllText(Path.Combine(DataDir, "screenshots.jsonl"),
+            JsonSerializer.Serialize(new { type = "generator", author = AppInfo.Author, source = AppInfo.Source, website = AppInfo.Website }) + Environment.NewLine);
         WriteInfo();
         var audioDir = Path.Combine(Folder, "audio");
         Directory.CreateDirectory(audioDir);

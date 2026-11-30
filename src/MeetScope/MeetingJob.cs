@@ -95,7 +95,8 @@ static class MeetingJob
         using (var archive = ZipFile.Open(tmp, ZipArchiveMode.Create))
         {
             var session = Path.Combine(work, "data", "session.json");
-            if (File.Exists(session)) archive.Comment = ArchiveSeal.Create(File.ReadAllBytes(session));
+            if (File.Exists(session)) archive.Comment = ArchiveSeal.Create(File.ReadAllBytes(session))
+                + $"\nAuthor: {AppInfo.Author}\nSource: {AppInfo.Source}\nWebsite: {AppInfo.Website}";
             foreach (var file in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories))
             {
                 if (string.Equals(file, report, StringComparison.OrdinalIgnoreCase)) continue;
