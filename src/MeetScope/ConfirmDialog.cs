@@ -30,7 +30,8 @@ sealed class ConfirmDialog : Form
             SizeMode = PictureBoxSizeMode.AutoSize,
             Margin = new Padding(0, 0, 12, 0),
         };
-        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(400, 0), Margin = new Padding(0, 6, 0, 0), Padding = Padding.Empty };
+        var text = new Label { Text = message, AutoSize = true, MaximumSize = new Size(400, 0), Margin = Padding.Empty, Padding = Padding.Empty, Anchor = AnchorStyles.Top | AnchorStyles.Left };
+        icon.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
         var row = new FlowLayoutPanel
         {
@@ -61,6 +62,14 @@ sealed class ConfirmDialog : Form
         grid.SetColumnSpan(row, 2);
         Controls.Add(grid);
 
+        Load += (_, _) =>
+        {
+            Ink.AlignTops(grid, icon, text, BackColor);
+            // keep the visible top edge exactly Pad from the window edge
+            using var bmp = Ink.Render(grid, BackColor);
+            var ink = Ink.Bounds(bmp, BackColor);
+            if (!ink.IsEmpty) grid.Top = Math.Max(0, Pad - ink.Top);
+        };
         Shown += (_, _) => safe?.Focus();
     }
 

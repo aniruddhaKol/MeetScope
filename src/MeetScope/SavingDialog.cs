@@ -34,7 +34,8 @@ sealed class SavingDialog : Form
         var heading = new Label { Text = headingText, AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = Padding.Empty };
         var name = new Label { Text = title, AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(0, 4, 0, 0) };
         _status.Margin = new Padding(0, 4, 0, 0);
-        var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Left, Margin = Padding.Empty, Padding = Padding.Empty };
+        var text = _text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Top | AnchorStyles.Left, Margin = Padding.Empty, Padding = Padding.Empty };
+        _loader.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         text.Controls.AddRange([heading, name, _status]);
 
         _row = new TableLayoutPanel
@@ -66,6 +67,8 @@ sealed class SavingDialog : Form
 
     bool _done;
     readonly TableLayoutPanel _row;
+    readonly FlowLayoutPanel _text;
+    bool _topsAligned;
     Label[] _texts = [];
 
     /// <summary>
@@ -81,11 +84,12 @@ sealed class SavingDialog : Form
             Padding = Padding.Empty;
             _row.Location = Point.Empty;
             PerformLayout();
+            if (!_topsAligned) { Ink.AlignTops(_row, _loader, _text, BackColor); _topsAligned = true; }
             using var bmp = new Bitmap(_row.Width, _row.Height);
             using (var g = Graphics.FromImage(bmp)) g.Clear(BackColor);
             _row.DrawToBitmap(bmp, new Rectangle(Point.Empty, _row.Size));
             _loader.Image = shown;
-            var ink = InkBounds(bmp, BackColor);
+            var ink = Ink.Bounds(bmp, BackColor);
             if (ink.IsEmpty) { Padding = new Padding(Pad); _row.Location = new Point(Pad, Pad); return; }
             _row.Location = new Point(Math.Max(0, Pad - ink.Left), Math.Max(0, Pad - ink.Top));
             Padding = new Padding(0, 0, Math.Max(0, Pad - (_row.Width - ink.Right)), Math.Max(0, Pad - (_row.Height - ink.Bottom)));
@@ -93,23 +97,6 @@ sealed class SavingDialog : Form
         catch (Exception ex) { Log.Write($"Saving dialog layout: {ex.Message}"); }
     }
 
-    static Rectangle InkBounds(Bitmap b, Color bg)
-    {
-        int l = b.Width, t = b.Height, r = -1, btm = -1;
-        var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var px = new byte[d.Stride * b.Height];
-        System.Runtime.InteropServices.Marshal.Copy(d.Scan0, px, 0, px.Length);
-        b.UnlockBits(d);
-        for (int y = 0; y < b.Height; y++)
-            for (int x = 0; x < b.Width; x++)
-            {
-                int i = y * d.Stride + x * 4;
-                if (Math.Abs(px[i] - bg.B) + Math.Abs(px[i + 1] - bg.G) + Math.Abs(px[i + 2] - bg.R) <= 40) continue;
-                if (x < l) l = x; if (x > r) r = x;
-                if (y < t) t = y; if (y > btm) btm = y;
-            }
-        return r < 0 ? Rectangle.Empty : Rectangle.FromLTRB(l, t, r + 1, btm + 1);
-    }
 
     public void SetStatus(string text)
     {
