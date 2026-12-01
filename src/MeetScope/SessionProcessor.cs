@@ -33,6 +33,7 @@ sealed class SessionProcessor(AppConfig cfg, string folder, Action<string> progr
         var info = JsonSerializer.Deserialize<SessionInfo>(File.ReadAllText(DataFile("session.json")), SessionInfo.Json)
                    ?? throw new InvalidDataException("session.json is empty");
         var shots = LoadShots();
+        info.YourName = UserName.Resolve(info.YourName); // older recordings said "Me"
         if (info.DurationSec <= 0) info.DurationSec = Math.Max(shots.LastOrDefault()?.T ?? 0, AudioDuration());
 
         // screenshot ids + the time each stayed on screen

@@ -114,7 +114,7 @@ sealed class PdfReport
     {
         var g = _g!;
         double w = PageW - 2 * Margin;
-        foreach (var line in Wrap(_info.Title, _title, w))
+        foreach (var line in Wrap(PdfText.Clean(_info.Title), _title, w))
         {
             g.DrawString(line, _title, new XSolidBrush(Accent), new XRect(Margin, _y, w, 24), XStringFormats.TopCenter);
             _y += 24;
@@ -252,15 +252,20 @@ sealed class PdfReport
             Paragraph("No speech while this was on screen.", _small, Muted);
             return;
         }
-        double textX = Margin + 112, textW = PageW - Margin - textX;
+        // without the speaker track only your own voice is there: show plain notes, no names
+        bool names = _info.Speaker;
+        double textX = Margin + (names ? 112 : 52), textW = PageW - Margin - textX;
         foreach (var s in segs)
         {
             Ensure(14);
             var g = _g!;
             g.DrawString(ScreenWatcher.Offset(s.T), _small, new XSolidBrush(Muted), Margin, _y + 9);
-            var who = Fit(s.Speaker, _bodyBold, 62);
-            g.DrawString(who, _bodyBold, new XSolidBrush(Accent), Margin + 46, _y + 9);
-            DrawWrapped(s.Text, FontFor(s.Text, _body), Ink, textX, textW, 12.5);
+            if (names)
+            {
+                var who = Fit(s.Speaker, _bodyBold, 62);
+                g.DrawString(who, _bodyBold, new XSolidBrush(Accent), Margin + 46, _y + 9);
+            }
+            DrawWrapped(PdfText.Clean(s.Text), _body, Ink, textX, textW, 12.5);
             _y += 2;
         }
     }

@@ -70,8 +70,9 @@ sealed class RecordingSession
         _cfg = cfg;
         _opt = opt;
         StartedAt = DateTime.Now;
-        // recorded into a work folder; the output folder only receives "<name>.pdf" and "<name>.zip"
-        Folder = Path.Combine(MeetingJob.WorkRoot, StartedAt.ToString("yyyy-MM-dd_HHmmss"));
+        // recorded straight into the meeting's own folder, so everything is there even after a crash
+        var root = opt.OutputFolder.Length > 0 ? opt.OutputFolder : cfg.OutputFolder;
+        Folder = MeetingJob.UniqueFolder(root, StartedAt.ToString("yyyy-MM-dd_HHmmss"));
         Directory.CreateDirectory(Folder);
         var title = opt.Title.Length > 0 ? opt.Title : $"Meeting {StartedAt:dd MMM yyyy, HH:mm}";
         _info = new SessionInfo
@@ -84,7 +85,7 @@ sealed class RecordingSession
             Language = opt.Language,
             Mic = opt.Mic,
             Speaker = opt.Speaker,
-            YourName = cfg.YourName,
+            YourName = UserName.Resolve(cfg.YourName),
             OthersLabel = cfg.OthersLabel,
         };
     }
@@ -118,6 +119,11 @@ sealed class RecordingSession
             if (_opt.Speaker) { _speaker = new AudioRecorder(true, Path.Combine(audioDir, "speaker.wav"), _clock); _speaker.Start(); }
         }
         catch (Exception ex) { Log.Write($"Speaker loopback unavailable: {ex.Message}"); _speaker = null; StartWarnings.Add("Speaker sound cannot be captured; other participants are not being recorded."); }
+
+        // record what is really being captured (a device can be missing)
+        _info.Mic = _mic != null;
+        _info.Speaker = _speaker != null;
+        WriteInfo();
 
         _screen = new ScreenWatcher(_cfg.Capture, _opt, Folder, _clock, _cfg.Debug, OnScreenshot)
         {

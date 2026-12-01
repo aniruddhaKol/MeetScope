@@ -78,7 +78,7 @@ sealed class Transcriber : IDisposable
             {
                 await foreach (var s in processor.ProcessAsync(mem))
                 {
-                    var text = s.Text.Trim();
+                    var text = s.Text.Replace('\uFFFD', '…').Trim();
                     if (text.Length == 0 || IsNoise(text)) continue;
                     list.Add(new Segment
                     {

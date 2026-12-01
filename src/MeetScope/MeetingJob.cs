@@ -5,57 +5,116 @@ using System.Text.RegularExpressions;
 
 namespace MeetScope;
 
+/// <summary>What to build from a recording.</summary>
+public sealed record BuildOptions(bool Summary, bool Video)
+{
+    public bool Any => Summary || Video;
+}
+
 /// <summary>
-/// Saves a recorded meeting into its own folder under the output folder, e.g.
-/// <c>Meetings\2026-11-30_173923\Afternoon_meeting-Mon_30_Nov_2026_14-05.pdf / .zip</c>.
-/// "Build now" makes the transcript and PDF; "Later" only packs the recording into a sealed ZIP,
-/// which (Re)Build turns into minutes afterwards.
+/// A meeting lives in its own folder under the output folder, e.g. <c>Meetings\2026-11-30_173923\</c>.
+/// Recording writes straight into it (screenshots\, audio\, data\), so nothing is lost on a crash.
+/// Building then adds, in the same folder:
+/// <list type="bullet">
+/// <item>Summary: <c>&lt;name&gt;.pdf</c> and <c>&lt;name&gt;.zip</c> (the raw files move into the ZIP)</item>
+/// <item>Video: <c>&lt;name&gt;.mp4</c> made from the screenshots, their times and the audio</item>
+/// </list>
 /// </summary>
 static class MeetingJob
 {
-    public static readonly string WorkRoot = Path.Combine(Log.AppLogDir, "work");
+    static readonly string[] RawDirs = ["audio", "screenshots", "transcript", "data"];
+    const string BuildDir = "_build";
 
-    /// <summary>After Stop: pack the work folder into the meeting folder, building the minutes if asked. Returns the PDF (or ZIP) path.</summary>
-    public static string Save(AppConfig cfg, string work, bool build, Action<string> progress)
+    /// <summary>Build from a meeting folder that still holds the raw recording. Returns the PDF or MP4 path.</summary>
+    public static string Build(AppConfig cfg, string folder, BuildOptions o, Action<string> progress)
     {
-        var info = ReadInfo(work) ?? throw new InvalidDataException("Recording details (session.json) are missing.");
-        var outDir = UniqueFolder(info.OutputFolder.Length > 0 ? info.OutputFolder : cfg.OutputFolder,
-                                  info.Start.LocalDateTime.ToString("yyyy-MM-dd_HHmmss"));
-        var name = FileName(info.Title);
-        if (build) new SessionProcessor(cfg, work, progress, name + ".pdf").Run();
-        else EncodeAudio(cfg, work, progress);
-        return Package(work, outDir, name, progress);
+        var info = ReadInfo(folder) ?? throw new InvalidDataException("Recording details (data\\session.json) are missing.");
+        return BuildCore(cfg, folder, folder, FileName(info.Title), o, progress);
     }
 
-    /// <summary>(Re)Build from a MeetScope ZIP: builds the minutes and replaces the PDF and ZIP in the same folder.</summary>
-    public static string BuildZip(AppConfig cfg, string zip, Action<string> progress)
+    /// <summary>Build from a MeetScope ZIP: unpacks next to it, builds, and replaces the outputs in the same folder.</summary>
+    public static string BuildZip(AppConfig cfg, string zip, BuildOptions o, Action<string> progress)
     {
         var outDir = Path.GetDirectoryName(Path.GetFullPath(zip))!;
         var name = Path.GetFileNameWithoutExtension(zip);
-        var work = NewWork("build");
+        var src = Path.Combine(outDir, BuildDir);
+        if (Directory.Exists(src)) Directory.Delete(src, recursive: true);
         progress("unpacking");
-        ZipFile.ExtractToDirectory(zip, work);
-        new SessionProcessor(cfg, work, progress, name + ".pdf").Run();
-        return Package(work, outDir, name, progress);
+        ZipFile.ExtractToDirectory(zip, src);
+        try { return BuildCore(cfg, src, outDir, name, o, progress); }
+        finally
+        {
+            Log.SetSession(null);
+            try { Directory.Delete(src, recursive: true); } catch (Exception ex) { Log.Write($"Could not remove {src}: {ex.Message}"); }
+        }
     }
 
-    /// <summary>(Re)Build from a folder: a meeting folder holding a MeetScope ZIP, or an unsaved recording folder.</summary>
-    public static string BuildFolder(AppConfig cfg, string folder, Action<string> progress)
+    /// <summary>(Re)Build from a folder: a raw recording (also after a crash) or a folder holding a MeetScope ZIP.</summary>
+    public static string BuildFolder(AppConfig cfg, string folder, BuildOptions o, Action<string> progress)
     {
-        if (ReadInfo(folder) != null)
-        {
-            // unsaved recording (e.g. after a crash): work on a copy unless it already is a work folder
-            var work = folder;
-            if (!IsUnder(folder, WorkRoot))
-            {
-                work = NewWork("build");
-                progress("copying recording");
-                CopyDir(folder, work);
-            }
-            return Save(cfg, work, build: true, progress);
-        }
+        if (ReadInfo(folder) != null) return Build(cfg, folder, o, progress);
         var zip = FindZip(folder) ?? throw new FileNotFoundException("No MeetScope meeting was found in this folder.");
-        return BuildZip(cfg, zip, progress);
+        return BuildZip(cfg, zip, o, progress);
+    }
+
+    static string BuildCore(AppConfig cfg, string src, string outDir, string name, BuildOptions o, Action<string> progress)
+    {
+        if (!o.Any) throw new InvalidOperationException("Choose Summary, Video or both.");
+        string? result = null;
+        if (o.Summary) new SessionProcessor(cfg, src, progress, name + ".pdf").Run();
+        if (o.Video)
+        {
+            Log.SetSession(Path.Combine(src, "data"));
+            result = VideoMaker.Make(src, Path.Combine(outDir, name + ".mp4"), progress);
+            Log.SetSession(null);
+        }
+        if (o.Summary) result = Package(src, outDir, name, progress);
+        return result!;
+    }
+
+    /// <summary>Moves the raw files into &lt;name&gt;.zip and report.pdf to &lt;name&gt;.pdf.</summary>
+    static string Package(string src, string outDir, string name, Action<string> progress)
+    {
+        progress("packing files");
+        var pdf = Path.Combine(outDir, name + ".pdf");
+        var zip = Path.Combine(outDir, name + ".zip");
+        var report = Path.Combine(src, "report.pdf");
+        var meetingJson = Path.Combine(src, "meeting.json");
+
+        var tmp = zip + ".tmp";
+        if (File.Exists(tmp)) File.Delete(tmp);
+        Log.SetSession(null);
+        using (var archive = ZipFile.Open(tmp, ZipArchiveMode.Create))
+        {
+            var session = Path.Combine(src, "data", "session.json");
+            if (File.Exists(session))
+                archive.Comment = ArchiveSeal.Create(File.ReadAllBytes(session))
+                    + $"\nAuthor: {AppInfo.Author}\nSource: {AppInfo.Source}\nWebsite: {AppInfo.Website}";
+            if (File.Exists(meetingJson)) archive.CreateEntryFromFile(meetingJson, "meeting.json", CompressionLevel.Optimal);
+            foreach (var dir in RawDirs)
+            {
+                var d = Path.Combine(src, dir);
+                if (!Directory.Exists(d)) continue;
+                foreach (var file in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(src, file).Replace('\\', '/');
+                    var ext = Path.GetExtension(file).ToLowerInvariant();
+                    var level = ext is ".png" or ".jpg" or ".m4a" or ".mp3" ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+                    archive.CreateEntryFromFile(file, rel, level);
+                }
+            }
+        }
+        File.Move(tmp, zip, overwrite: true);
+        if (File.Exists(report)) File.Move(report, pdf, overwrite: true);
+
+        // the raw files now live in the ZIP: the folder keeps only the outputs
+        foreach (var dir in RawDirs)
+            try { if (Directory.Exists(Path.Combine(src, dir))) Directory.Delete(Path.Combine(src, dir), recursive: true); }
+            catch (Exception ex) { Log.Write($"Could not remove {dir}: {ex.Message}"); }
+        try { if (File.Exists(meetingJson)) File.Delete(meetingJson); } catch { }
+
+        Log.Write($"Saved {pdf} and {zip}");
+        return File.Exists(pdf) ? pdf : zip;
     }
 
     /// <summary>What (Re)Build would use in a folder: "recording", a ZIP path, or null.</summary>
@@ -68,54 +127,6 @@ static class MeetingJob
             ? Directory.GetFiles(folder, "*.zip").OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault(z => ArchiveSeal.Validate(z) == null)
             : null;
-
-    static void EncodeAudio(AppConfig cfg, string work, Action<string> progress)
-    {
-        progress("encoding audio");
-        var dir = Path.Combine(work, "audio");
-        if (!Directory.Exists(dir)) return;
-        foreach (var wav in Directory.GetFiles(dir, "*.wav"))
-        {
-            if (new FileInfo(wav).Length <= 1024) { File.Delete(wav); continue; }
-            var m4a = AudioTools.EncodeAac(wav, cfg.Audio.AacBitrate);
-            if (m4a != null && !cfg.Audio.KeepWav) try { File.Delete(wav); } catch { }
-            if (File.Exists(wav)) AudioMeta.Stamp(wav);
-        }
-    }
-
-    static string Package(string work, string outDir, string name, Action<string> progress)
-    {
-        progress("packing files");
-        Directory.CreateDirectory(outDir);
-        var pdf = Path.Combine(outDir, name + ".pdf");
-        var zip = Path.Combine(outDir, name + ".zip");
-        var report = Path.Combine(work, "report.pdf");
-
-        var tmp = zip + ".tmp";
-        if (File.Exists(tmp)) File.Delete(tmp);
-        using (var archive = ZipFile.Open(tmp, ZipArchiveMode.Create))
-        {
-            var session = Path.Combine(work, "data", "session.json");
-            if (File.Exists(session)) archive.Comment = ArchiveSeal.Create(File.ReadAllBytes(session))
-                + $"\nAuthor: {AppInfo.Author}\nSource: {AppInfo.Source}\nWebsite: {AppInfo.Website}";
-            foreach (var file in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories))
-            {
-                if (string.Equals(file, report, StringComparison.OrdinalIgnoreCase)) continue;
-                var rel = Path.GetRelativePath(work, file).Replace('\\', '/');
-                var ext = Path.GetExtension(file).ToLowerInvariant();
-                var level = ext is ".png" or ".jpg" or ".m4a" or ".mp3" ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
-                archive.CreateEntryFromFile(file, rel, level);
-            }
-        }
-        File.Move(tmp, zip, overwrite: true);
-        if (File.Exists(report)) File.Move(report, pdf, overwrite: true);
-
-        Log.SetSession(null);
-        try { Directory.Delete(work, recursive: true); }
-        catch (Exception ex) { Log.Write($"Work folder not removed ({work}): {ex.Message}"); }
-        Log.Write($"Saved {(File.Exists(pdf) ? pdf + " and " : "")}{zip}");
-        return File.Exists(pdf) ? pdf : zip;
-    }
 
     /// <summary>The PDF next to a meeting ZIP.</summary>
     public static string PdfFor(string zip) => Path.ChangeExtension(zip, ".pdf");
@@ -130,29 +141,12 @@ static class MeetingJob
     }
 
     /// <summary>"2026-11-30_173923", or "..._2" when that folder already has files.</summary>
-    static string UniqueFolder(string root, string stamp)
+    public static string UniqueFolder(string root, string stamp)
     {
         var dir = Path.Combine(root, stamp);
         for (int n = 2; Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any(); n++)
             dir = Path.Combine(root, $"{stamp}_{n}");
         return dir;
-    }
-
-    static string NewWork(string prefix)
-    {
-        var dir = Path.Combine(WorkRoot, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
-
-    static void CopyDir(string from, string to)
-    {
-        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            var dst = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-            File.Copy(file, dst, overwrite: true);
-        }
     }
 
     static SessionInfo? ReadInfo(string folder)
@@ -162,9 +156,6 @@ static class MeetingJob
                 return JsonSerializer.Deserialize<SessionInfo>(File.ReadAllText(p), SessionInfo.Json);
         return null;
     }
-
-    static bool IsUnder(string path, string root) =>
-        Path.GetFullPath(path).StartsWith(Path.GetFullPath(root).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Title → file name without spaces or dots (the dot is only for the extension):
@@ -178,7 +169,6 @@ static class MeetingJob
             if (char.IsLetterOrDigit(c) || c is '-' or '_') sb.Append(c);
             else if (c is ':' or '.' or '/' or '\\') sb.Append('-');
             else if (char.IsWhiteSpace(c)) sb.Append('_');
-            // anything else (commas, brackets, quotes...) is dropped
         }
         var s = Regex.Replace(sb.ToString(), "_*-[-_]*", "-");
         s = Regex.Replace(s, "_{2,}", "_").Trim('_', '-');

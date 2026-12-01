@@ -113,32 +113,44 @@ sealed class TrayApp : ApplicationContext
         var folder = session.Folder;
         var title = session.Title;
 
-        // build the minutes now, or only save the recording and build it later with (Re)Build
-        bool build = ConfirmDialog.Choose(
-            $"Recording finished: {title}\n\nBuild the minutes (transcript and PDF) now, or save the recording and build it later with (Re)Build?",
-            "Build now", "Later") == 0;
-        if (build)
+        // build now (Summary and/or Video), or leave the recording as it is and build later with (Re)Build
+        var (choice, ticks) = ConfirmDialog.ChooseWith(
+            $"Recording finished: {title}\n\nBuild it now, or leave the recording in its folder and build it later with (Re)Build?",
+            [("Summary", _cfg.Last.Summary), ("Video", _cfg.Last.Video)], needsCheck: [0],
+            "Build now", "Later");
+        if (choice != 0)
         {
-            Notify(ToastLevel.Info, "Recording stopped", $"Building the minutes for {title}. This can take a few minutes.");
-            RunJob(title, "Building minutes...", "Building",
-                progress => MeetingJob.Save(_cfg, folder, build: true, progress),
-                failNote: $"Recorded files are kept in {folder}", failReveal: folder);
+            Notify(ToastLevel.Success, "Recording saved", $"{title}\nThe recording is in {folder}. Build it any time with (Re)Build.", clickOpens: folder);
+            return;
         }
-        else
-        {
-            Notify(ToastLevel.Info, "Recording stopped", $"Saving the recording of {title}.");
-            RunJob(title, "Saving recording...", "Saving",
-                progress => MeetingJob.Save(_cfg, folder, build: false, progress),
-                failNote: $"Recorded files are kept in {folder}", failReveal: folder);
-        }
+        var o = Remember(ticks);
+        Notify(ToastLevel.Info, "Recording stopped", $"Building {What(o)} for {title}. This can take a few minutes.");
+        RunJob(title, $"Building {What(o)}...", "Building",
+            progress => MeetingJob.Build(_cfg, folder, o, progress),
+            failNote: $"The recording is kept in {folder}", failReveal: folder);
     }
 
-    /// <summary>(Re)Build: from a meeting folder or a ZIP file; validates, then builds the minutes (PDF + ZIP replaced).</summary>
+    BuildOptions Remember(bool[] ticks)
+    {
+        var o = new BuildOptions(ticks[0], ticks[1]);
+        _cfg.Last.Summary = o.Summary;
+        _cfg.Last.Video = o.Video;
+        _cfg.Save();
+        return o;
+    }
+
+    static string What(BuildOptions o) => o.Summary && o.Video ? "summary and video" : o.Summary ? "summary" : "video";
+
+    /// <summary>(Re)Build: Summary and/or Video, from a meeting folder or a ZIP file; validates first.</summary>
     void Rebuild()
     {
         if (_session != null || _processingCount > 0) return;
-        int pick = ConfirmDialog.Choose("Build the minutes from a meeting folder or from a ZIP file?", "Meeting folder", "ZIP file", "Cancel");
+        var (pick, ticks) = ConfirmDialog.ChooseWith(
+            "What should be built, and from a meeting folder or a ZIP file?",
+            [("Summary", _cfg.Last.Summary), ("Video", _cfg.Last.Video)], needsCheck: [0, 1],
+            "Meeting folder", "ZIP file", "Cancel");
         if (pick == 2) return;
+        var o = Remember(ticks);
         var start = Directory.Exists(_cfg.OutputFolder) ? _cfg.OutputFolder : "";
 
         string? zip = null, folder = null, problem = null;
@@ -174,8 +186,10 @@ sealed class TrayApp : ApplicationContext
         if (problem == null && zip != null)
         {
             if (!MeetingJob.IsWritable(zip)) problem = "The ZIP is in use by another program.";
-            else if (!MeetingJob.IsWritable(MeetingJob.PdfFor(zip)))
+            else if (o.Summary && !MeetingJob.IsWritable(MeetingJob.PdfFor(zip)))
                 problem = $"Close {Path.GetFileName(MeetingJob.PdfFor(zip))} first; it is open in another program.";
+            else if (o.Video && !MeetingJob.IsWritable(Path.ChangeExtension(zip, ".mp4")))
+                problem = $"Close {Path.GetFileName(Path.ChangeExtension(zip, ".mp4"))} first; it is open in another program.";
         }
         if (problem != null)
         {
@@ -184,9 +198,9 @@ sealed class TrayApp : ApplicationContext
         }
 
         var name = zip != null ? Path.GetFileNameWithoutExtension(zip) : Path.GetFileName(folder!);
-        Notify(ToastLevel.Info, "Build started", $"Building the minutes for {name}.");
-        RunJob(name, "Building minutes...", "Building",
-            progress => zip != null ? MeetingJob.BuildZip(_cfg, zip, progress) : MeetingJob.BuildFolder(_cfg, folder!, progress),
+        Notify(ToastLevel.Info, "Build started", $"Building {What(o)} for {name}.");
+        RunJob(name, $"Building {What(o)}...", "Building",
+            progress => zip != null ? MeetingJob.BuildZip(_cfg, zip, o, progress) : MeetingJob.BuildFolder(_cfg, folder!, o, progress),
             failNote: "The original files were not changed.", failReveal: zip ?? folder!);
     }
 
@@ -221,7 +235,7 @@ sealed class TrayApp : ApplicationContext
                 saving.Dispose();
                 _saving = null;
                 if (error == null)
-                    Notify(ToastLevel.Success, label == "Building" ? "Minutes ready" : "Recording saved",
+                    Notify(ToastLevel.Success, result != null && result.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ? "Video ready" : "Minutes ready",
                         $"{Path.GetFileName(result)}\nClick to show it.", clickOpens: result);
                 else
                     Notify(ToastLevel.Error, label == "Building" ? "Build failed" : "Saving failed",

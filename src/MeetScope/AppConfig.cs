@@ -11,7 +11,8 @@ public sealed class AppConfig
 
     public string OutputFolder { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MeetScope");
-    public string YourName { get; set; } = "Me";
+    /// <summary>Your name in transcripts; empty = Windows first name.</summary>
+    public string YourName { get; set; } = "";
     public string OthersLabel { get; set; } = "Others";
 
     public CaptureConfig Capture { get; set; } = new();
@@ -114,4 +115,6 @@ public sealed class LastStart
     public bool Mic { get; set; } = true;
     public bool Speaker { get; set; } = true;
     public string Language { get; set; } = "auto";
+    public bool Summary { get; set; } = true;
+    public bool Video { get; set; }
 }
