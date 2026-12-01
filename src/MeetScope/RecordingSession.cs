@@ -150,6 +150,7 @@ sealed class RecordingSession
             if (r == null) continue;
             try { r.Stop(); } catch (Exception ex) { Log.Write($"{r.Name} stop: {ex.Message}"); }
             r.Dispose();
+            AudioMeta.Stamp(r.Path); // the raw WAV carries author / source / website too
         }
         _clock.Stop();
         _info.DurationSec = Math.Round(_clock.Elapsed.TotalSeconds, 1);

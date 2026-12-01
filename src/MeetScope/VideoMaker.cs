@@ -65,6 +65,7 @@ static class VideoMaker
         op.Progress = (_, p) => progress($"making video {(int)p}%");
         var result = await op;
         if (result != TranscodeFailureReason.None) throw new InvalidOperationException($"Video could not be made ({result}).");
+        AudioMeta.Stamp(mp4); // MP4 tags: author / source / website
         Log.Write($"Saved {mp4}");
         return mp4;
     }
