@@ -265,8 +265,68 @@ sealed class PdfReport
                 var who = Fit(s.Speaker, _bodyBold, 62);
                 g.DrawString(who, _bodyBold, new XSolidBrush(Accent), Margin + 46, _y + 9);
             }
-            DrawWrapped(PdfText.Clean(s.Text), _body, Ink, textX, textW, 12.5);
+            DrawSpoken(s.Text, textX, textW);
             _y += 2;
+        }
+    }
+
+    const string ShapedFont = "Nirmala UI";   // Windows font for Indian scripts (with Latin)
+    const double ImageScale = 4;               // pixels per PDF point (~288 dpi): sharp when printed
+
+    /// <summary>
+    /// Latin text is written as normal PDF text. Lines with Hindi or other non-Latin scripts are laid out by
+    /// Windows (which joins letters and places vowel signs correctly) and placed as a high-resolution image.
+    /// Characters no font can draw become "…".
+    /// </summary>
+    void DrawSpoken(string text, double x, double width)
+    {
+        var shaped = PdfText.Clean(text, ShapedFont);
+        if (!PdfText.NeedsShaping(shaped))
+        {
+            DrawWrapped(PdfText.Clean(text), _body, Ink, x, width, 12.5);
+            return;
+        }
+        using var bmp = RenderShaped(shaped, width);
+        if (bmp == null) { DrawWrapped("…", _body, Ink, x, width, 12.5); return; }
+        double h = bmp.Height / ImageScale, w = bmp.Width / ImageScale;
+        Ensure(h);
+        using var ms = new MemoryStream();
+        bmp.Save(ms, ImageFormat.Png);
+        ms.Position = 0;
+        using var img = XImage.FromStream(ms);
+        _g!.DrawImage(img, x, _y + 0.5, w, h);
+        _y += Math.Max(12.5, h);
+    }
+
+    Bitmap? RenderShaped(string text, double widthPt)
+    {
+        try
+        {
+            using var font = new Font(ShapedFont, (float)(_body.Size * ImageScale), GraphicsUnit.Pixel);
+            int maxW = (int)Math.Ceiling(widthPt * ImageScale);
+            using var fmt = new StringFormat(StringFormat.GenericTypographic) { Trimming = StringTrimming.None };
+            fmt.FormatFlags &= ~StringFormatFlags.NoWrap;
+            SizeF size;
+            using (var probe = new Bitmap(1, 1))
+            using (var g0 = Graphics.FromImage(probe))
+            {
+                g0.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                size = g0.MeasureString(text, font, maxW, fmt);
+            }
+            int w = Math.Max(1, Math.Min(maxW, (int)Math.Ceiling(size.Width) + 2));
+            int h = Math.Max(1, (int)Math.Ceiling(size.Height) + 2);
+            var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(Color.Transparent);
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            using var brush = new SolidBrush(Color.FromArgb(Ink.R, Ink.G, Ink.B));
+            g.DrawString(text, font, brush, new RectangleF(0, 0, w, h), fmt);
+            return bmp;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Shaped text: {ex.Message}");
+            return null;
         }
     }
 

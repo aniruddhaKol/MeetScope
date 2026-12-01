@@ -66,6 +66,11 @@ static class PdfText
         return false;
     }
 
+    /// <summary>True when the text has letters outside Latin (Hindi, Bengali, Arabic, Cyrillic...): these are drawn by Windows.</summary>
+    public static bool NeedsShaping(string text) =>
+        text.Any(c => c > 0x24F && char.IsLetter(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark
+                                                       or System.Globalization.UnicodeCategory.SpacingCombiningMark && c > 0x24F);
+
     /// <summary>Replaces each run of undrawable characters with "…"; a line with nothing readable becomes "…".</summary>
     public static string Clean(string text, string family = "Segoe UI")
     {
