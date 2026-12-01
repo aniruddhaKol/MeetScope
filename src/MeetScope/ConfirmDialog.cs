@@ -46,14 +46,20 @@ sealed class ConfirmDialog : Form
         block.Controls.Add(text);
         var buttonCtl = new Button[buttons.Length];
         var boxes = new List<CheckBox>();
+        var boxRow = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = false,
+            Margin = new Padding(0, 10, 0, 0), Padding = Padding.Empty,
+        };
         for (int i = 0; i < checks.Length; i++)
         {
             int index = i;
-            var cb = new CheckBox { Text = checks[i].Label, Checked = checks[i].Value, AutoSize = true, Margin = new Padding(0, i == 0 ? 10 : 4, 0, 0) };
+            var cb = new CheckBox { Text = checks[i].Label, Checked = checks[i].Value, AutoSize = true, Margin = new Padding(0, 0, 24, 0) };
             cb.CheckedChanged += (_, _) => { Checked[index] = cb.Checked; SyncButtons(); };
             boxes.Add(cb);
-            block.Controls.Add(cb);
+            boxRow.Controls.Add(cb);
         }
+        if (checks.Length > 0) block.Controls.Add(boxRow);
 
         var row = new FlowLayoutPanel
         {

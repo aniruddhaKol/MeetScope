@@ -110,6 +110,7 @@ sealed class TrayApp : ApplicationContext
         _session = null;
         _tick.Stop();
         session.Stop();
+        UpdateState(); // icon and menu back to "not recording" straight away
         var folder = session.Folder;
         var title = session.Title;
 
